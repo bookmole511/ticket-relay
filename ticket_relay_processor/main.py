@@ -10,8 +10,12 @@ from utils import setup_logging
 def main() -> None:
     """Start the TicketRelayProcessor application."""
 
-    setup_logging()
     config = get_config()
+    setup_logging(
+        log_level=config.logging.log_level,
+        log_max_bytes=config.logging.log_max_bytes,
+        log_backup_count=config.logging.log_backup_count,
+    )
     run_forever(config)
 
 

@@ -1,0 +1,20 @@
+[watch]
+directory = ./tickets
+poll_interval = 5
+file_pattern = *.json
+min_stable_seconds = 0.5
+
+[api]
+target_url = http://127.0.0.1:8000/tickets
+health_check_url = http://127.0.0.1:8000/health
+timeout = 10
+max_retries = 3
+max_delivery_cycles = 20
+api_key = change-me
+
+[logging]
+log_dir = ./logs
+log_level = INFO
+log_response_body = false
+log_max_bytes = 1048576
+log_backup_count = 5
