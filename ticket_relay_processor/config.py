@@ -24,6 +24,8 @@ class WatchConfig:
 
     directory: Path
     poll_interval: float
+    file_pattern: str
+    min_stable_seconds: float
 
 
 @dataclass(frozen=True)
@@ -34,14 +36,19 @@ class ApiConfig:
     health_check_url: str
     timeout: float
     max_retries: int
+    max_delivery_cycles: int
+    api_key: str
 
 
 @dataclass(frozen=True)
 class LoggingConfig:
-    """Settings for ticket processing history logs."""
+    """Settings for application and ticket processing history logs."""
 
     log_dir: Path
     log_level: str
+    log_response_body: bool
+    log_max_bytes: int
+    log_backup_count: int
 
 
 class Config:
@@ -49,10 +56,18 @@ class Config:
 
     REQUIRED_KEYS = {
         "watch": ("directory", "poll_interval"),
-        "api": ("target_url", "health_check_url", "timeout", "max_retries"),
+        "api": ("target_url", "health_check_url", "timeout", "max_retries", "api_key"),
     }
     OPTIONAL_KEYS = {
-        "logging": ("log_dir", "log_level"),
+        "watch": ("file_pattern", "min_stable_seconds"),
+        "api": ("max_delivery_cycles",),
+        "logging": (
+            "log_dir",
+            "log_level",
+            "log_response_body",
+            "log_max_bytes",
+            "log_backup_count",
+        ),
     }
 
     def __init__(self, path: Union[Path, str] = DEFAULT_CONFIG_PATH) -> None:
@@ -82,21 +97,45 @@ class Config:
             self.watch = WatchConfig(
                 directory=self._resolve_directory(parser.get("watch", "directory")),
                 poll_interval=parser.getfloat("watch", "poll_interval"),
+                file_pattern=parser.get("watch", "file_pattern", fallback="*.json").strip()
+                or "*.json",
+                min_stable_seconds=parser.getfloat(
+                    "watch", "min_stable_seconds", fallback=0.5
+                ),
             )
             self.api = ApiConfig(
                 target_url=parser.get("api", "target_url").strip(),
                 health_check_url=parser.get("api", "health_check_url").strip(),
                 timeout=parser.getfloat("api", "timeout"),
                 max_retries=parser.getint("api", "max_retries"),
+                max_delivery_cycles=parser.getint(
+                    "api", "max_delivery_cycles", fallback=20
+                ),
+                api_key=parser.get("api", "api_key").strip(),
             )
             log_dir = "./logs"
             log_level = "INFO"
+            log_response_body = False
+            log_max_bytes = 1_048_576
+            log_backup_count = 5
             if parser.has_section("logging"):
                 log_dir = parser.get("logging", "log_dir", fallback=log_dir)
                 log_level = parser.get("logging", "log_level", fallback=log_level)
+                log_response_body = parser.getboolean(
+                    "logging", "log_response_body", fallback=False
+                )
+                log_max_bytes = parser.getint(
+                    "logging", "log_max_bytes", fallback=log_max_bytes
+                )
+                log_backup_count = parser.getint(
+                    "logging", "log_backup_count", fallback=log_backup_count
+                )
             self.logging = LoggingConfig(
                 log_dir=self._resolve_directory(log_dir),
                 log_level=log_level.strip(),
+                log_response_body=log_response_body,
+                log_max_bytes=log_max_bytes,
+                log_backup_count=log_backup_count,
             )
             self._validate_values()
             LOGGER.debug("Configuration loaded from %s", self.path)
@@ -124,16 +163,28 @@ class Config:
 
         if self.watch.poll_interval <= 0:
             raise ValueError("[watch] poll_interval must be greater than zero")
+        if self.watch.min_stable_seconds < 0:
+            raise ValueError("[watch] min_stable_seconds must be zero or greater")
+        if not self.watch.file_pattern:
+            raise ValueError("[watch] file_pattern cannot be empty")
         if self.api.timeout <= 0:
             raise ValueError("[api] timeout must be greater than zero")
         if self.api.max_retries < 0:
             raise ValueError("[api] max_retries must be zero or greater")
+        if self.api.max_delivery_cycles < 1:
+            raise ValueError("[api] max_delivery_cycles must be at least 1")
         if not self.api.target_url:
             raise ValueError("[api] target_url cannot be empty")
         if not self.api.health_check_url:
             raise ValueError("[api] health_check_url cannot be empty")
+        if not self.api.api_key:
+            raise ValueError("[api] api_key cannot be empty")
         if not self.logging.log_level:
             raise ValueError("[logging] log_level cannot be empty")
+        if self.logging.log_max_bytes < 1:
+            raise ValueError("[logging] log_max_bytes must be greater than zero")
+        if self.logging.log_backup_count < 0:
+            raise ValueError("[logging] log_backup_count must be zero or greater")
 
 
 def get_config(path: Union[Path, str] = DEFAULT_CONFIG_PATH) -> Config:
@@ -152,6 +203,9 @@ def set_config(section: str, key: str, value: str) -> Config:
 
     The update is written to a temporary file and atomically replaced to avoid
     leaving a partially written configuration behind if the process is stopped.
+
+    A running TicketRelayProcessor copies collaborator settings at startup.
+    Restart the processor after changing config.ini or calling this helper.
     """
 
     global _ACTIVE_CONFIG

@@ -5,10 +5,13 @@ ticket_relay_processor/tickets/
 ticket_relay_processor/test_tickets/
 ticket_receiver_api/__pycache__/
 ticket_receiver_api/ticket_receiver_api.log
+ticket_receiver_api/data/
+ticket_relay_processor/.retry-state.json
 
 # ========================================
 # 가상환경
 # ========================================
+.venv/
 venv/
 venv.bak/
 env/
@@ -45,6 +48,10 @@ config.ini
 .env
 .env.*
 *.env.local
+!.env.example
+!ticket_receiver_api/.env.example
+!config.ini.example
+!ticket_relay_processor/config.ini.example
 
 # ========================================
 # IDE / Editor
@@ -57,9 +64,8 @@ config.ini
 Thumbs.db
 
 # ========================================
-# Docker / 기타
+# 테스트 / 기타
 # ========================================
-*.dockerignore
 __pycache__/
 .pytest_cache/
 .coverage

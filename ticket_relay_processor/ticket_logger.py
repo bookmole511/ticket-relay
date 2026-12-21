@@ -60,6 +60,8 @@ class TicketLogger:
         api_message: Optional[str],
         error_message: Optional[str],
         ticket_content: Optional[Mapping[str, Any]] = None,
+        request_id: Optional[str] = None,
+        retry_count: int = 0,
     ) -> None:
         """Record the processing result for one ticket.
 
@@ -70,16 +72,20 @@ class TicketLogger:
             end_time: Processing completion timestamp.
             success: True when the ticket was forwarded successfully.
             api_status_code: HTTP status code returned by the target API.
-            api_message: Response text or concise API response message.
+            api_message: Concise API status message. Response bodies are stored
+                only when the processor is configured to log them.
             error_message: Error details when processing failed.
             ticket_content: Optional parsed ticket payload used to create a
                 compact content summary.
+            request_id: Correlation id sent with the API request.
+            retry_count: Number of HTTP retries used in this cycle.
         """
 
         duration_seconds = max((end_time - start_time).total_seconds(), 0.0)
         entry = {
             "ticket_id": ticket_id or filename,
             "filename": filename,
+            "request_id": request_id,
             "processing_start_time": self._to_iso8601(start_time),
             "processing_end_time": self._to_iso8601(end_time),
             "success": success,
@@ -89,6 +95,7 @@ class TicketLogger:
                 "message": self._truncate(api_message),
             },
             "error_message": self._truncate(error_message),
+            "retry_count": retry_count,
             "processing_duration_seconds": round(duration_seconds, 6),
             "ticket_content_summary": self._summarize_ticket(ticket_content),
         }

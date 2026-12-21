@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from typing import Any, Union
+from typing import Any
 
 from handlers import (
     handle_type_1,
@@ -19,8 +19,8 @@ from handlers import (
     handle_type_8,
     handle_type_9,
 )
+from ticket_type import TicketTypeError, normalize_ticket_type
 
-TicketType = Union[int, str]
 TicketHandler = Callable[[dict[str, Any]], dict[str, Any]]
 
 
@@ -52,28 +52,20 @@ class TicketDispatcher:
     def dispatch(self, ticket: dict[str, Any]) -> dict[str, Any]:
         """Dispatch a ticket to the handler matching its type."""
 
-        normalized_type = self._normalize_type(ticket.get("type"))
+        try:
+            normalized_type = normalize_ticket_type(ticket.get("type"))
+        except TicketTypeError as exc:
+            raise UnknownTicketTypeError(str(exc)) from exc
+
         handler = self._handlers.get(normalized_type)
         if handler is None:
             raise UnknownTicketTypeError(
                 f"Unknown ticket type: {ticket.get('type')}. Supported types: {self.registered_types()}"
             )
+        ticket["type"] = normalized_type
         return handler(ticket)
 
     def registered_types(self) -> list[int]:
         """Return the currently registered ticket types."""
 
         return sorted(self._handlers.keys())
-
-    def _normalize_type(self, ticket_type: object) -> int:
-        """Normalize integer-like ticket types to an integer key."""
-
-        if isinstance(ticket_type, bool):
-            raise UnknownTicketTypeError("Ticket type must be an integer from 1 to 12")
-        if isinstance(ticket_type, int):
-            return ticket_type
-        if isinstance(ticket_type, str):
-            stripped = ticket_type.strip()
-            if stripped.isdigit():
-                return int(stripped)
-        raise UnknownTicketTypeError("Ticket type must be an integer or integer-like string from 1 to 12")
